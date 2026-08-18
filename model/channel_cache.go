@@ -55,6 +55,14 @@ func InitChannelCache() {
 			continue // skip disabled channels
 		}
 		groups := strings.Split(channel.Group, ",")
+		// Hoist once per channel: the namespaced model names are the same for
+		// every group. Registering them here keeps the in-memory
+		// group2model2channels cache in sync with the abilities table (which
+		// already gets the namespaced rows via appendNamespaceAbilities).
+		// Without this, /v1/models would list `a/gpt-4` (it reads the DB) but
+		// GetRandomSatisfiedChannel would reject it with "No available
+		// channel" because the cache only knew the bare `gpt-4` name.
+		namespacedModels := channel.GetNamespacedModels()
 		for _, group := range groups {
 			models := strings.Split(channel.Models, ",")
 			for _, model := range models {
@@ -62,6 +70,12 @@ func InitChannelCache() {
 					newGroup2model2channels[group][model] = make([]int, 0)
 				}
 				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
+			}
+			for _, nsModel := range namespacedModels {
+				if _, ok := newGroup2model2channels[group][nsModel]; !ok {
+					newGroup2model2channels[group][nsModel] = make([]int, 0)
+				}
+				newGroup2model2channels[group][nsModel] = append(newGroup2model2channels[group][nsModel], channel.Id)
 			}
 		}
 	}

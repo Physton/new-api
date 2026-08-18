@@ -10,6 +10,56 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// GetNamespacedModels returns the `{namespace}/{model}` names this channel
+// exposes when namespace routing is enabled. Models that already carry this
+// channel's own namespace prefix are skipped to avoid double-prefixing
+// (mirrors the skip logic previously inlined in appendNamespaceAbilities).
+// Models that merely contain a slash deeper in the name (e.g.
+// `deepseek/deepseek-v4-flash`) are ordinary upstream model names and are
+// still prefixed so the namespaced row `a/deepseek/deepseek-v4-flash` is
+// registered. Returns nil when namespace routing is disabled or the channel
+// has no models.
+//
+// This helper is shared by two registration paths so they stay in sync:
+//
+//   - appendNamespaceAbilities writes the namespaced rows into the abilities
+//     table (used by /v1/models and the DB-fallback channel selection).
+//   - InitChannelCache writes the namespaced entries into the in-memory
+//     group2model2channels cache (used by GetRandomSatisfiedChannel, the hot
+//     path for channel selection when the memory cache is enabled).
+//
+// Without the in-memory registration a namespace request like `a/gpt-4`
+// would be listed by /v1/models (abilities table has the row) but rejected
+// with "No available channel for model a/gpt-4" because the in-memory cache
+// only knew the bare `gpt-4` name.
+func (channel *Channel) GetNamespacedModels() []string {
+	if !channel.IsNamespaceEnabled() {
+		return nil
+	}
+	namespace := channel.GetNamespace()
+	if namespace == "" {
+		return nil
+	}
+	models := channel.GetModels()
+	if len(models) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(models))
+	for _, model := range models {
+		if model == "" {
+			continue
+		}
+		// Skip models that are already prefixed with this channel's own
+		// namespace — protects against double-prefixing when an admin
+		// manually writes `a/gpt-4` into the Models CSV.
+		if strings.HasPrefix(model, namespace+"/") {
+			continue
+		}
+		result = append(result, namespace+"/"+model)
+	}
+	return result
+}
+
 // appendNamespaceAbilities duplicates this channel's abilities under the
 // `{namespace}/{model}` form so that namespace routing (`a/gpt-4` -> channel A)
 // works through the existing abilities table without bypass.
@@ -26,16 +76,8 @@ import (
 // the DB to use (matching the AddAbilities pattern); when both are nil the
 // function silently returns to avoid operating outside a transaction.
 func (channel *Channel) appendNamespaceAbilities(tx *gorm.DB, useDB *gorm.DB) error {
-	if !channel.IsNamespaceEnabled() {
-		return nil
-	}
-	namespace := channel.GetNamespace()
-	if namespace == "" {
-		return nil
-	}
-
-	models := channel.GetModels()
-	if len(models) == 0 {
+	namespacedModels := channel.GetNamespacedModels()
+	if len(namespacedModels) == 0 {
 		return nil
 	}
 	groups := channel.GetGroups()
@@ -54,22 +96,9 @@ func (channel *Channel) appendNamespaceAbilities(tx *gorm.DB, useDB *gorm.DB) er
 		return nil
 	}
 
-	abilities := make([]Ability, 0, len(models)*len(groups))
+	abilities := make([]Ability, 0, len(namespacedModels)*len(groups))
 	seen := make(map[string]struct{}, len(abilities))
-	for _, model := range models {
-		if model == "" {
-			continue
-		}
-		// Skip models that are already prefixed with this channel's own
-		// namespace — protects against double-prefixing when an admin
-		// manually writes `a/gpt-4` into the Models CSV. Models that merely
-		// contain a slash deeper in the name (e.g. `deepseek/deepseek-v4-flash`)
-		// are ordinary upstream model names and must still be prefixed so the
-		// namespaced row `a/deepseek/deepseek-v4-flash` is registered.
-		if strings.HasPrefix(model, namespace+"/") {
-			continue
-		}
-		namespacedModel := namespace + "/" + model
+	for _, namespacedModel := range namespacedModels {
 		for _, group := range groups {
 			key := group + "|" + namespacedModel
 			if _, exists := seen[key]; exists {

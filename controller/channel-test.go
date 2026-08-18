@@ -499,6 +499,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		PromptTokens:     usage.PromptTokens,
 		CompletionTokens: usage.CompletionTokens,
 		ModelName:        info.OriginModelName,
+		RequestedModel:    info.RoutingModelName,
 		TokenName:        "模型测试",
 		Quota:            quota,
 		Content:          "模型测试",

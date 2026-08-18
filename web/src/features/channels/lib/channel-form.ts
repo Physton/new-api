@@ -229,6 +229,19 @@ export const channelFormSchema = z
       .string()
       .max(255, 'Remark must be less than 255 characters')
       .optional(),
+    // Namespace routing (top-level channel columns, not in settings JSON).
+    // When namespace_enabled is true and namespace is non-empty, this channel
+    // receives `a/<model>` abilities so `a/gpt-4` routes here precisely.
+    namespace: z
+      .string()
+      .optional()
+      .refine(
+        (val) =>
+          !val ||
+          /^[a-z0-9_-]+$/.test(val.trim().toLowerCase()),
+        'Namespace must match ^[a-z0-9_-]+$ (lowercase letters, digits, hyphen, underscore)'
+      ),
+    namespace_enabled: z.boolean().optional(),
     setting: z
       .string()
       .optional()
@@ -418,6 +431,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   status_code_mapping: '',
   tag: '',
   remark: '',
+  namespace: '',
+  namespace_enabled: false,
   setting: '',
   param_override: '',
   header_override: '',
@@ -569,6 +584,8 @@ export function transformChannelToFormDefaults(
     status_code_mapping: channel.status_code_mapping || '',
     tag: channel.tag || '',
     remark: channel.remark || '',
+    namespace: channel.namespace || '',
+    namespace_enabled: channel.namespace_enabled === true,
     setting: channel.setting || '',
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
@@ -800,6 +817,10 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     status_code_mapping: formData.status_code_mapping || null,
     tag: formData.tag || null,
     remark: formData.remark || '',
+    namespace: formData.namespace_enabled
+      ? (formData.namespace?.trim().toLowerCase() || null)
+      : null,
+    namespace_enabled: formData.namespace_enabled || false,
     setting: buildSettingJSON(formData),
     param_override: formData.param_override || null,
     header_override: formData.header_override || null,
@@ -847,6 +868,10 @@ export function transformFormDataToUpdatePayload(
     status_code_mapping: formData.status_code_mapping || null,
     tag: formData.tag || null,
     remark: formData.remark || '',
+    namespace: formData.namespace_enabled
+      ? (formData.namespace?.trim().toLowerCase() || null)
+      : null,
+    namespace_enabled: formData.namespace_enabled || false,
     setting: buildSettingJSON(formData),
     param_override: formData.param_override || null,
     header_override: formData.header_override || null,

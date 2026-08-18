@@ -134,6 +134,7 @@ export function ChannelsTable() {
       { columnId: 'type', searchKey: 'type', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'array' },
       { columnId: 'model', searchKey: 'model', type: 'string' },
+      { columnId: 'namespace', searchKey: 'namespace', type: 'string' },
     ],
   })
 
@@ -174,9 +175,25 @@ export function ChannelsTable() {
     columnId: 'model',
     onColumnFiltersChange,
   })
+  const {
+    value: namespaceFilter,
+    inputValue: namespaceFilterInput,
+    onChange: onNamespaceFilterInputChange,
+    onCompositionStart: onNamespaceFilterCompositionStart,
+    onCompositionEnd: onNamespaceFilterCompositionEnd,
+    resetInput: resetNamespaceFilterInput,
+  } = useDebouncedColumnFilter({
+    columnFilters,
+    columnId: 'namespace',
+    onColumnFiltersChange,
+  })
 
   // Determine whether to use search or regular list API
-  const shouldSearch = Boolean(globalFilter?.trim() || modelFilter.trim())
+  const shouldSearch = Boolean(
+    globalFilter?.trim() ||
+      modelFilter.trim() ||
+      namespaceFilter.trim()
+  )
 
   const sortParams = useMemo(() => {
     const activeSort = sorting[0]
@@ -224,6 +241,7 @@ export function ChannelsTable() {
     queryKey: channelsQueryKeys.list({
       keyword: globalFilter,
       model: modelFilter,
+      namespace: namespaceFilter,
       group:
         groupFilter.length > 0 && !groupFilter.includes('all')
           ? groupFilter[0]
@@ -247,6 +265,7 @@ export function ChannelsTable() {
         return searchChannels({
           keyword: globalFilter,
           model: modelFilter,
+          namespace: namespaceFilter,
           group:
             groupFilter.length > 0 && !groupFilter.includes('all')
               ? groupFilter[0]
@@ -430,16 +449,27 @@ export function ChannelsTable() {
         searchDebounceMs: 500,
         onReset: () => {
           resetModelFilterInput()
+          resetNamespaceFilterInput()
         },
         additionalSearch: (
-          <Input
-            placeholder={t('Filter by model...')}
-            value={modelFilterInput}
-            onChange={onModelFilterInputChange}
-            onCompositionStart={onModelFilterCompositionStart}
-            onCompositionEnd={onModelFilterCompositionEnd}
-            className='w-full sm:w-[150px] lg:w-[180px]'
-          />
+          <div className='flex w-full flex-col gap-2 sm:flex-row sm:gap-2'>
+            <Input
+              placeholder={t('Filter by model...')}
+              value={modelFilterInput}
+              onChange={onModelFilterInputChange}
+              onCompositionStart={onModelFilterCompositionStart}
+              onCompositionEnd={onModelFilterCompositionEnd}
+              className='w-full sm:w-[150px] lg:w-[180px]'
+            />
+            <Input
+              placeholder={t('Filter by namespace...')}
+              value={namespaceFilterInput}
+              onChange={onNamespaceFilterInputChange}
+              onCompositionStart={onNamespaceFilterCompositionStart}
+              onCompositionEnd={onNamespaceFilterCompositionEnd}
+              className='w-full sm:w-[150px] lg:w-[180px]'
+            />
+          </div>
         ),
         filters: [
           {

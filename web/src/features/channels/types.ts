@@ -71,6 +71,11 @@ export const channelSchema = z.object({
     multi_key_mode: 'random',
   }),
   settings: z.string().default('{}'), // other_settings JSON
+  // Namespace routing: when namespace_enabled is true and namespace is
+  // non-empty, abilities for this channel are duplicated as
+  // `{namespace}/{model}` so requests like `a/gpt-4` route here precisely.
+  namespace: z.string().nullish(),
+  namespace_enabled: z.boolean().nullish(),
 })
 
 export type Channel = z.infer<typeof channelSchema>
@@ -281,6 +286,7 @@ export interface SearchChannelsParams {
   keyword?: string
   group?: string
   model?: string
+  namespace?: string
   status?: string
   type?: number
   id_sort?: boolean

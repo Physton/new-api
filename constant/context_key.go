@@ -10,6 +10,15 @@ const (
 	ContextKeyOriginalModel    ContextKey = "original_model"
 	ContextKeyRequestStartTime ContextKey = "request_start_time"
 
+	// ContextKeyRoutingModel stores the model name used for channel selection.
+	// For namespace requests like `a/gpt-4` it equals the raw request model,
+	// while ContextKeyOriginalModel stores the stripped `gpt-4` for billing.
+	// For non-namespace requests both keys hold the same value.
+	ContextKeyRoutingModel ContextKey = "routing_model"
+	// ContextKeyNamespace is set when a request targets a registered channel
+	// namespace (e.g. `a/gpt-4`); empty for ordinary model routing.
+	ContextKeyNamespace ContextKey = "namespace"
+
 	/* token related keys */
 	ContextKeyTokenUnlimited         ContextKey = "token_unlimited_quota"
 	ContextKeyTokenKey               ContextKey = "token_key"

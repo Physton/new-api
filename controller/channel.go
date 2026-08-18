@@ -276,6 +276,7 @@ func SearchChannels(c *gin.Context) {
 	keyword := c.Query("keyword")
 	group := c.Query("group")
 	modelKeyword := c.Query("model")
+	namespaceKeyword := c.Query("namespace")
 	statusParam := c.Query("status")
 	statusFilter := parseStatusFilter(statusParam)
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
@@ -294,9 +295,13 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
-					Omit("key").
-					Find(&tagChannels).Error
+				tagQuery := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+					Omit("key")
+				// 在 tag 聚合模式下同样应用 namespace 过滤，避免与列表模式行为分裂。
+				if namespaceKeyword != "" {
+					tagQuery = tagQuery.Where("namespace LIKE ?", "%"+namespaceKeyword+"%")
+				}
+				err := tagQuery.Find(&tagChannels).Error
 				if err != nil {
 					c.JSON(http.StatusOK, gin.H{
 						"success": false,
@@ -308,7 +313,7 @@ func SearchChannels(c *gin.Context) {
 			}
 		}
 	} else {
-		channels, err := model.SearchChannels(keyword, group, modelKeyword, idSort, sortOptions)
+		channels, err := model.SearchChannels(keyword, group, modelKeyword, namespaceKeyword, idSort, sortOptions)
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
@@ -483,6 +488,31 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 
 	if channel.Type == constant.ChannelTypeNewAPI && strings.TrimSpace(channel.GetBaseURL()) == "" {
 		return fmt.Errorf("New API channel base URL cannot be empty")
+	}
+
+	// Namespace routing: normalize and validate when enabled. Uniqueness is
+	// enforced at the DB level (see model.ValidateNamespaceUniqueness). When
+	// NamespaceEnabled is false but a Namespace value is present, we still
+	// normalize so that future enable does not surprise the user.
+	if channel.Namespace != nil {
+		normalized := model.NormalizeNamespace(*channel.Namespace)
+		channel.Namespace = &normalized
+	}
+	if channel.IsNamespaceEnabled() {
+		ns := channel.GetNamespace()
+		if ns == "" {
+			return fmt.Errorf("namespace cannot be empty when namespace_enabled is true")
+		}
+		if !model.IsValidNamespace(ns) {
+			return fmt.Errorf("namespace must match ^[a-z0-9_-]+$ (got: %s)", ns)
+		}
+		channelId := 0
+		if !isAdd {
+			channelId = channel.Id
+		}
+		if err := model.ValidateNamespaceUniqueness(ns, channelId); err != nil {
+			return err
+		}
 	}
 
 	// 如果是添加操作，检查 channel 和 key 是否为空

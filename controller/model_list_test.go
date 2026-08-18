@@ -392,6 +392,68 @@ func TestListModelsUsesAdvancedCustomEndpointTypesFromPricingCache(t *testing.T)
 	}, payload.Data[0].SupportedEndpointTypes)
 }
 
+// TestListModelsIncludesNamespacePrefixedModelWhenUpstreamHasBillingConfig
+// locks down the namespace routing fix in ListModels: a namespace-prefixed
+// model like `a/gpt-4` must appear in /v1/models when the *upstream* model
+// (`gpt-4`) has billing config, because namespace requests bill under the
+// stripped name (implementation plan §4.3). Before the fix, the billing-config
+// filter looked up `a/gpt-4` directly and silently dropped it.
+func TestListModelsIncludesNamespacePrefixedModelWhenUpstreamHasBillingConfig(t *testing.T) {
+	withSelfUseModeDisabled(t)
+
+	savedModelRatios := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
+	})
+	modelRatios, err := common.Marshal(map[string]float64{"gpt-4": 10})
+	require.NoError(t, err)
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(modelRatios)))
+
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.Create(&model.User{
+		Id:       1004,
+		Username: "namespace-model-list-user",
+		Password: "password",
+		Group:    "default",
+		Status:   common.UserStatusEnabled,
+	}).Error)
+
+	// Register namespace `a` so ParseNamespaceModel recognizes `a/gpt-4` as a
+	// namespace request rather than an ordinary model name.
+	namespace := "a"
+	namespaceEnabled := true
+	require.NoError(t, db.Create(&model.Channel{
+		Id:               8001,
+		Type:             constant.ChannelTypeOpenAI,
+		Key:              "ns-key",
+		Status:           common.ChannelStatusEnabled,
+		Name:             "namespace-channel-a",
+		Models:           "gpt-4",
+		Group:            "default",
+		Namespace:        &namespace,
+		NamespaceEnabled: &namespaceEnabled,
+	}).Error)
+
+	// Insert both the bare and namespace-prefixed ability rows. The hook path
+	// (appendNamespaceAbilities) is covered elsewhere; this test isolates the
+	// ListModels billing-config filter.
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "gpt-4", ChannelId: 8001, Enabled: true},
+		{Group: "default", Model: "a/gpt-4", ChannelId: 8001, Enabled: true},
+	}).Error)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	ctx.Set("id", 1004)
+
+	ListModels(ctx, constant.ChannelTypeOpenAI)
+
+	ids := decodeListModelsResponse(t, recorder)
+	require.Contains(t, ids, "a/gpt-4", "namespace-prefixed model must appear when upstream model has billing config")
+	require.Contains(t, ids, "gpt-4", "bare model must still appear")
+}
+
 func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	withTieredBillingConfig(t, map[string]string{

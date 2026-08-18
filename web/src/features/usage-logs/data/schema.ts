@@ -32,6 +32,11 @@ export const usageLogSchema = z.object({
   username: z.string().default(''),
   token_name: z.string().default(''),
   model_name: z.string().default(''),
+  // requested_model is the raw model name from the client request. For
+  // namespace routing requests like `a/gpt-4`, model_name stores the
+  // stripped/upstream model (e.g. `gpt-4`) while requested_model stores the
+  // raw `a/gpt-4`. Empty for legacy logs that predate the field.
+  requested_model: z.string().default(''),
   quota: z.number().default(0),
   prompt_tokens: z.number().default(0),
   completion_tokens: z.number().default(0),

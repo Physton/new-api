@@ -31,6 +31,14 @@ import { cn } from '@/lib/utils'
 interface ModelBadgeProps {
   modelName: string
   actualModel?: string
+  /**
+   * The raw model name from the client request. For namespace routing
+   * requests like `a/gpt-4`, this is `a/gpt-4` while `modelName` is the
+   * stripped `gpt-4` used for billing/pricing. When set and different from
+   * `modelName`, the badge shows `requestedModel` and the popover reveals
+   * the stripped `modelName` plus any mapped `actualModel`.
+   */
+  requestedModel?: string
   className?: string
 }
 
@@ -122,19 +130,25 @@ function resolveModelProvider(modelName: string): ModelProvider | null {
   return null
 }
 
-function ModelBadgeContent(props: ModelBadgeProps) {
-  const provider = resolveModelProvider(props.modelName)
+function ModelBadgeContent({
+  modelName,
+  className,
+}: {
+  modelName: string
+  className?: string
+}) {
+  const provider = resolveModelProvider(modelName)
 
   return (
     <StatusBadge
-      copyText={props.modelName}
+      copyText={modelName}
       size='sm'
       showDot={!provider}
-      autoColor={provider ? undefined : props.modelName}
+      autoColor={provider ? undefined : modelName}
       className={cn(
         'border-border/60 bg-muted/30 h-6 max-w-none gap-1.5 rounded-md border px-2 [font-family:var(--font-body)]',
         provider && 'text-foreground',
-        props.className
+        className
       )}
     >
       <span className='flex max-w-none items-center gap-1.5'>
@@ -147,17 +161,50 @@ function ModelBadgeContent(props: ModelBadgeProps) {
             {getLobeIcon(provider.icon, 18)}
           </span>
         )}
-        <span className='whitespace-nowrap'>{props.modelName}</span>
+        <span className='whitespace-nowrap'>{modelName}</span>
       </span>
     </StatusBadge>
+  )
+}
+
+function ModelInfoRow({
+  label,
+  value,
+}: {
+  label: string
+  value: string
+}) {
+  return (
+    <div className='flex items-start justify-between gap-3'>
+      <span className='text-muted-foreground text-xs'>{label}</span>
+      <span className='truncate font-mono text-xs font-medium'>{value}</span>
+    </div>
   )
 }
 
 export function ModelBadge(props: ModelBadgeProps) {
   const { t } = useTranslation()
 
-  if (!props.actualModel) {
-    return <ModelBadgeContent {...props} />
+  // When the raw request model differs from the stored `modelName` (namespace
+  // routing), the badge shows the raw request so users see what they typed
+  // (e.g. `a/gpt-4`). Otherwise fall back to `modelName`.
+  const hasRequestedModel =
+    !!props.requestedModel && props.requestedModel !== props.modelName
+  const badgeModelName = hasRequestedModel
+    ? (props.requestedModel as string)
+    : props.modelName
+
+  // Show the popover whenever there is extra context to reveal: either a
+  // mapped upstream model, or a namespace-stripped billing model.
+  const hasPopover = Boolean(props.actualModel || hasRequestedModel)
+
+  if (!hasPopover) {
+    return (
+      <ModelBadgeContent
+        modelName={badgeModelName}
+        className={props.className}
+      />
+    )
   }
 
   return (
@@ -167,27 +214,34 @@ export function ModelBadge(props: ModelBadgeProps) {
           <button type='button' className='inline-flex items-center gap-1' />
         }
       >
-        <ModelBadgeContent {...props} />
+        <ModelBadgeContent
+          modelName={badgeModelName}
+          className={props.className}
+        />
         <Route className='text-muted-foreground size-3 shrink-0' />
       </PopoverTrigger>
       <PopoverContent className='w-72'>
         <div className='space-y-2'>
-          <div className='flex items-start justify-between gap-3'>
-            <span className='text-muted-foreground text-xs'>
-              {t('Request Model:')}
-            </span>
-            <span className='truncate font-mono text-xs font-medium'>
-              {props.modelName}
-            </span>
-          </div>
-          <div className='flex items-start justify-between gap-3'>
-            <span className='text-muted-foreground text-xs'>
-              {t('Actual Model:')}
-            </span>
-            <span className='truncate font-mono text-xs font-medium'>
-              {props.actualModel}
-            </span>
-          </div>
+          {hasRequestedModel && (
+            <ModelInfoRow
+              label={t('Requested Model:')}
+              value={props.requestedModel as string}
+            />
+          )}
+          {/* The stripped/billing model. For namespace requests this is the
+              `gpt-4` after stripping `a/`; for ordinary mapped requests it
+              equals the original request and is shown as "Request Model:" to
+              preserve legacy wording. */}
+          <ModelInfoRow
+            label={hasRequestedModel ? t('Billing Model:') : t('Request Model:')}
+            value={props.modelName}
+          />
+          {props.actualModel && (
+            <ModelInfoRow
+              label={t('Actual Model:')}
+              value={props.actualModel}
+            />
+          )}
         </div>
       </PopoverContent>
     </Popover>

@@ -65,6 +65,12 @@ type Log struct {
 	Username          string `json:"username" gorm:"index;index:index_username_model_name,priority:2;default:''"`
 	TokenName         string `json:"token_name" gorm:"index;default:''"`
 	ModelName         string `json:"model_name" gorm:"index;index:index_username_model_name,priority:1;default:''"`
+	// RequestedModel is the raw model name from the client request. For
+	// namespace routing it carries the `a/` prefix (e.g. `a/gpt-4`) while
+	// ModelName holds the stripped value used for billing (`gpt-4`). For
+	// ordinary requests both fields are equal. Backward-compatible: empty
+	// for legacy rows until next consume log is written.
+	RequestedModel    string `json:"requested_model" gorm:"index;size:128;default:''"`
 	Quota             int    `json:"quota" gorm:"default:0"`
 	PromptTokens      int    `json:"prompt_tokens" gorm:"default:0"`
 	CompletionTokens  int    `json:"completion_tokens" gorm:"default:0"`
@@ -330,6 +336,11 @@ type RecordConsumeLogParams struct {
 	PromptTokens     int                    `json:"prompt_tokens"`
 	CompletionTokens int                    `json:"completion_tokens"`
 	ModelName        string                 `json:"model_name"`
+	// RequestedModel is the raw client model name (e.g. `a/gpt-4` for
+	// namespace routing). When empty, the model layer falls back to
+	// ModelName so callers that don't care about namespace routing can
+	// keep using the old call shape.
+	RequestedModel    string                 `json:"requested_model,omitempty"`
 	TokenName        string                 `json:"token_name"`
 	Quota            int                    `json:"quota"`
 	Content          string                 `json:"content"`
@@ -367,6 +378,16 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		CompletionTokens: params.CompletionTokens,
 		TokenName:        params.TokenName,
 		ModelName:        params.ModelName,
+		// Fall back to ModelName when the caller did not set RequestedModel
+		// (e.g. legacy call sites, channel tests). This keeps the column
+		// populated for every consume log instead of being conditionally
+		// empty, which would complicate admin filtering.
+		RequestedModel: func() string {
+			if params.RequestedModel != "" {
+				return params.RequestedModel
+			}
+			return params.ModelName
+		}(),
 		Quota:            params.Quota,
 		ChannelId:        params.ChannelId,
 		TokenId:          params.TokenId,

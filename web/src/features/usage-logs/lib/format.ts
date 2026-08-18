@@ -232,11 +232,21 @@ export function getResponseTimeColor(
 
 /**
  * Format model name with mapping indicator
+ *
+ * - `name` is the stored `model_name` (the upstream/billing model after
+ *   namespace stripping, e.g. `gpt-4`). Kept stable for backward compat with
+ *   the existing badge display when no namespace routing is involved.
+ * - `actualModel` is the upstream model after channel Model Mapping (if any).
+ * - `requestedModel` is the raw client request model (e.g. `a/gpt-4`).
+ *   Surfaced separately so the badge can show the raw request while the
+ *   popover reveals the stripped `name`. Only returned when it differs from
+ *   `model_name` (ordinary requests have `requested_model == model_name`).
  */
 export function formatModelName(log: UsageLog): {
   name: string
   isMapped: boolean
   actualModel?: string
+  requestedModel?: string
 } {
   const other = parseLogOther(log.other)
   const isMapped = !!(
@@ -245,10 +255,18 @@ export function formatModelName(log: UsageLog): {
     other.upstream_model_name !== ''
   )
 
+  const requestedModel = log.requested_model?.trim() || ''
+  // Only surface requestedModel when it meaningfully differs from the
+  // stored model_name (e.g. `a/gpt-4` vs `gpt-4`). For ordinary requests the
+  // two are equal, so we treat it as absent and keep legacy display behavior.
+  const hasRequestedModel =
+    requestedModel !== '' && requestedModel !== log.model_name
+
   return {
     name: log.model_name,
     isMapped,
     actualModel: isMapped ? other.upstream_model_name : undefined,
+    requestedModel: hasRequestedModel ? requestedModel : undefined,
   }
 }
 

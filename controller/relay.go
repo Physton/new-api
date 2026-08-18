@@ -184,7 +184,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	retryParam := &service.RetryParam{
 		Ctx:         c,
 		TokenGroup:  relayInfo.TokenGroup,
-		ModelName:   relayInfo.OriginModelName,
+		ModelName:   relayInfo.RoutingModelName,
 		RequestPath: c.Request.URL.Path,
 		Retry:       common.GetPointer(0),
 	}
@@ -333,6 +333,13 @@ func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) b
 		return false
 	}
 	if service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
+		return false
+	}
+	// Namespace routing pins to a single channel (`a/gpt-4` -> channel A).
+	// §9.1: when that channel is unavailable, request must fail instead of
+	// falling back to other channels that happen to serve the same model.
+	// Checked early so channel-error classification cannot override it.
+	if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 		return false
 	}
 	if types.IsChannelError(openaiErr) {
@@ -516,7 +523,7 @@ func RelayTask(c *gin.Context) {
 	retryParam := &service.RetryParam{
 		Ctx:         c,
 		TokenGroup:  relayInfo.TokenGroup,
-		ModelName:   relayInfo.OriginModelName,
+		ModelName:   relayInfo.RoutingModelName,
 		RequestPath: c.Request.URL.Path,
 		Retry:       common.GetPointer(0),
 	}

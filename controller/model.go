@@ -151,7 +151,7 @@ func getPreferredModelOwners(modelNames []string, groups []string) map[string]st
 	return owners
 }
 
-func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.OpenAIModels {
+func buildOpenAIModel(modelName string, ownerByModel map[string]string, registeredNamespaces map[string]int) dto.OpenAIModels {
 	var oaiModel dto.OpenAIModels
 	if staticModel, ok := openAIModelsMap[modelName]; ok {
 		oaiModel = staticModel
@@ -165,6 +165,17 @@ func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.Open
 	}
 	if owner, ok := ownerByModel[modelName]; ok && owner != "" {
 		oaiModel.OwnedBy = owner
+	}
+	// Namespace models: `a/gpt-4` -> OwnedBy=`a`, Root=`gpt-4`. The split only
+	// fires when the first segment is a registered channel namespace, which
+	// matches the routing rule in service.ParseNamespaceModel. Non-namespace
+	// models keep Root="" so OpenAI-compatible clients see no change.
+	// registeredNamespaces is hoisted by the caller to avoid a per-model lookup.
+	if len(registeredNamespaces) > 0 {
+		if ns, upstream, ok := service.ParseNamespaceModel(modelName, registeredNamespaces); ok {
+			oaiModel.OwnedBy = ns
+			oaiModel.Root = upstream
+		}
 	}
 	oaiModel.SupportedEndpointTypes = model.GetModelSupportEndpointTypes(modelName)
 	return oaiModel
@@ -239,6 +250,12 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
+	// Hoist the registered-namespace lookup once: namespace-prefixed models
+	// (e.g. `a/gpt-4`) bill under the upstream model name (`gpt-4`), so the
+	// billing-config filter below must peel the prefix before calling
+	// HasModelBillingConfig. Without this, namespace models are silently
+	// filtered out of /v1/models even though their abilities are registered.
+	registeredNamespaces := model.GetRegisteredNamespaces()
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
 		if modelLimitEnable {
@@ -247,8 +264,17 @@ func ListModels(c *gin.Context, modelType int) {
 				continue
 			}
 		}
-		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
-			continue
+		if !acceptUnsetRatioModel {
+			// Namespace models bill as their upstream model (§4.3), so check
+			// billing config against the stripped name. Non-namespace models
+			// keep `billingName == modelName`.
+			billingName := modelName
+			if _, upstream, ok := service.ParseNamespaceModel(modelName, registeredNamespaces); ok {
+				billingName = upstream
+			}
+			if !helper.HasModelBillingConfig(billingName) {
+				continue
+			}
 		}
 		userModelNames = append(userModelNames, modelName)
 	}
@@ -259,7 +285,7 @@ func ListModels(c *gin.Context, modelType int) {
 	}
 	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
 	for _, modelName := range userModelNames {
-		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
+		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel, registeredNamespaces))
 	}
 
 	switch modelType {

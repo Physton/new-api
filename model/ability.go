@@ -231,6 +231,12 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 			return err
 		}
 	}
+	// Namespace hook: duplicate abilities as `{namespace}/{model}` rows so
+	// namespace routing (`a/gpt-4` -> channel A) works through the same
+	// abilities table without bypass. No-op when namespace is disabled.
+	if err := channel.appendNamespaceAbilities(nil, useDB); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -300,6 +306,16 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 				return err
 			}
 		}
+	}
+
+	// Namespace hook: same semantics as AddAbilities, but participate in the
+	// caller's transaction so partial-failure rollback also drops the
+	// namespace rows.
+	if err := channel.appendNamespaceAbilities(tx, nil); err != nil {
+		if isNewTx {
+			tx.Rollback()
+		}
+		return err
 	}
 
 	// 如果是新创建的事务，需要提交

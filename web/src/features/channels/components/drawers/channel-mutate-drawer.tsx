@@ -257,6 +257,7 @@ const CHANNEL_EDITOR_MAIN_SECTION_IDS = [
 ]
 const ADVANCED_SETTINGS_SECTION_IDS = {
   routingStrategy: 'channel-section-advanced-routing-strategy',
+  namespaceRouting: 'channel-section-advanced-namespace-routing',
   internalNotes: 'channel-section-advanced-internal-notes',
   overrideRules: 'channel-section-advanced-override-rules',
   extraSettings: 'channel-section-advanced-extra-settings',
@@ -743,6 +744,8 @@ export function ChannelMutateDrawer({
   const currentAutoBan = form.watch('auto_ban')
   const currentTag = form.watch('tag')
   const currentRemark = form.watch('remark')
+  const currentNamespace = form.watch('namespace')
+  const currentNamespaceEnabled = form.watch('namespace_enabled')
   const currentStatusCodeMapping = form.watch('status_code_mapping')
   const currentParamOverride = form.watch('param_override')
   const currentHeaderOverride = form.watch('header_override')
@@ -1012,6 +1015,9 @@ export function ChannelMutateDrawer({
   const internalNotesConfigured = Boolean(
     currentTag?.trim() || currentRemark?.trim()
   )
+  const namespaceRoutingConfigured = Boolean(
+    currentNamespaceEnabled && currentNamespace?.trim()
+  )
   const overrideRulesConfigured = Boolean(
     hasConfiguredOverrideValue(currentStatusCodeMapping) ||
     hasConfiguredOverrideValue(currentParamOverride) ||
@@ -1055,6 +1061,7 @@ export function ChannelMutateDrawer({
   )
   const advancedConfigured = Boolean(
     routingStrategyConfigured ||
+    namespaceRoutingConfigured ||
     internalNotesConfigured ||
     overrideRulesConfigured ||
     extraSettingsConfigured ||
@@ -1066,6 +1073,11 @@ export function ChannelMutateDrawer({
       id: ADVANCED_SETTINGS_SECTION_IDS.routingStrategy,
       title: t('Routing Strategy'),
       configured: routingStrategyConfigured,
+    },
+    {
+      id: ADVANCED_SETTINGS_SECTION_IDS.namespaceRouting,
+      title: t('Namespace Routing'),
+      configured: namespaceRoutingConfigured,
     },
     {
       id: ADVANCED_SETTINGS_SECTION_IDS.internalNotes,
@@ -3735,6 +3747,74 @@ export function ChannelMutateDrawer({
                                       }
                                     />
                                   </FormControl>
+                                </FormItem>
+                              )}
+                            />
+                          </div>
+
+                          <div
+                            id={ADVANCED_SETTINGS_SECTION_IDS.namespaceRouting}
+                            className={configuredAdvancedSectionClassName(
+                              'flex scroll-mt-4 flex-col gap-4 border-t pt-4',
+                              namespaceRoutingConfigured
+                            )}
+                          >
+                            <SubHeading
+                              title={t('Namespace Routing')}
+                              icon={<Route className='h-3.5 w-3.5' />}
+                              iconTone='info'
+                            />
+                            <FormField
+                              control={form.control}
+                              name='namespace_enabled'
+                              render={({ field }) => (
+                                <FormItem className='flex items-center justify-between'>
+                                  <div className='space-y-0.5'>
+                                    <FormLabel>
+                                      {t('Enable Namespace Routing')}
+                                    </FormLabel>
+                                    <FormDescription>
+                                      {t(
+                                        'When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}.',
+                                        { namespace: currentNamespace?.trim() || 'a' }
+                                      )}
+                                    </FormDescription>
+                                  </div>
+                                  <FormControl>
+                                    <Switch
+                                      checked={field.value === true}
+                                      onCheckedChange={field.onChange}
+                                    />
+                                  </FormControl>
+                                </FormItem>
+                              )}
+                            />
+                            <FormField
+                              control={form.control}
+                              name='namespace'
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>{t('Namespace')}</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      placeholder='a'
+                                      disabled={!currentNamespaceEnabled}
+                                      {...field}
+                                      onChange={(e) =>
+                                        field.onChange(
+                                          e.target.value
+                                            .toLowerCase()
+                                            .replace(/[^a-z0-9_-]/g, '')
+                                        )
+                                      }
+                                    />
+                                  </FormControl>
+                                  <FormDescription>
+                                    {t(
+                                      'Lowercase letters, digits, hyphen and underscore only (^[a-z0-9_-]+$). Must be unique across all channels.'
+                                    )}
+                                  </FormDescription>
+                                  <FormMessage />
                                 </FormItem>
                               )}
                             />

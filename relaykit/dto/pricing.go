@@ -9,6 +9,11 @@ type OpenAIModels struct {
 	Created                int                  `json:"created"`
 	OwnedBy                string               `json:"owned_by"`
 	SupportedEndpointTypes []types.EndpointType `json:"supported_endpoint_types"`
+	// Root is the upstream model name for namespace models. For example, when
+	// a channel with namespace `a` exposes `a/gpt-4`, Root = `gpt-4`. Empty
+	// for ordinary unified models. Optional/omitempty for backward-compatible
+	// serialization to OpenAI-compatible clients that only read `id`.
+	Root string `json:"root,omitempty"`
 }
 
 type AnthropicModel struct {

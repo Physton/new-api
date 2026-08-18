@@ -55,6 +55,13 @@ type Channel struct {
 
 	OtherSettings string `json:"settings" gorm:"column:settings"` // 其他设置，存储azure版本等不需要检索的信息，详见dto.ChannelOtherSettings
 
+	// Namespace routing: when NamespaceEnabled is true and Namespace is non-empty,
+	// abilities for this channel are duplicated as `{namespace}/{model}` so that
+	// requests like `a/gpt-4` precisely route to this channel. nil = disabled,
+	// avoids the `default:true` cross-DB normalization pitfall (see AGENTS.md).
+	Namespace        *string `json:"namespace" gorm:"type:varchar(64);index"`
+	NamespaceEnabled *bool   `json:"namespace_enabled"`
+
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
 }
@@ -342,6 +349,24 @@ func (channel *Channel) GetAutoBan() bool {
 	return *channel.AutoBan == 1
 }
 
+// GetNamespace returns the channel's namespace string (lowercased, trimmed).
+// Returns "" when the field is nil or empty.
+func (channel *Channel) GetNamespace() string {
+	if channel.Namespace == nil {
+		return ""
+	}
+	return *channel.Namespace
+}
+
+// IsNamespaceEnabled reports whether namespace routing is enabled for this channel.
+// Returns false when NamespaceEnabled is nil (backward-compatible default).
+func (channel *Channel) IsNamespaceEnabled() bool {
+	if channel.NamespaceEnabled == nil {
+		return false
+	}
+	return *channel.NamespaceEnabled
+}
+
 func (channel *Channel) Save() error {
 	return DB.Save(channel).Error
 }
@@ -386,7 +411,7 @@ func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...Ch
 	return channels, err
 }
 
-func SearchChannels(keyword string, group string, model string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
+func SearchChannels(keyword string, group string, model string, namespace string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	modelsCol := "`models`"
 
@@ -410,6 +435,13 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
 	args := []any{common.String2Int(keyword), "%" + keyword + "%", keyword, "%" + keyword + "%", "%" + model + "%"}
 	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
+
+	// Namespace 过滤器：仅当传入非空 namespace 时按模糊匹配过滤。
+	// 不能直接用 `namespace LIKE '%%'`，因为 Namespace 是 *string，未设置时为
+	// NULL，`NULL LIKE '%%'` 返回 NULL 而非 TRUE，会误排除未启用 namespace 的渠道。
+	if namespace != "" {
+		baseQuery = baseQuery.Where("namespace LIKE ?", "%"+namespace+"%")
+	}
 
 	// 执行查询
 	err := order.Apply(baseQuery).Find(&channels).Error

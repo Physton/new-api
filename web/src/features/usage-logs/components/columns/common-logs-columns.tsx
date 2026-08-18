@@ -612,6 +612,7 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
             <ModelBadge
               modelName={modelInfo.name}
               actualModel={modelInfo.actualModel}
+              requestedModel={modelInfo.requestedModel}
             />
           </div>
         )

@@ -1,0 +1,4 @@
+{
+  "Lowercase letters, digits, hyphen and underscore only (^[a-z0-9_-]+$). Must be unique across all channels.": "Lowercase letters, digits, hyphen and underscore only (^[a-z0-9_-]+$). Must be unique across all channels.",
+  "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}.": "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}."
+}

@@ -454,6 +454,89 @@ func TestListModelsIncludesNamespacePrefixedModelWhenUpstreamHasBillingConfig(t 
 	require.Contains(t, ids, "gpt-4", "bare model must still appear")
 }
 
+// TestListModelsSortsBareBeforeNamespaced locks down the ordering contract:
+// generic (non-namespaced) models come first in case-insensitive alphabetical
+// order, then namespaced models (`ns/model`) in the same order. Ordinary
+// slash-containing names whose first segment is not a registered namespace
+// (e.g. `deepseek/deepseek-v4-flash` when `deepseek` is not registered) stay in
+// the generic bucket.
+func TestListModelsSortsBareBeforeNamespaced(t *testing.T) {
+	withSelfUseModeDisabled(t)
+
+	savedModelRatios := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
+	})
+	// Give every model a billing config so the billing-config filter does not
+	// drop any of them.
+	modelRatios, err := common.Marshal(map[string]float64{
+		"gpt-4":                       10,
+		"glm-5.2":                     10,
+		"deepseek/deepseek-v4-flash":  10,
+	})
+	require.NoError(t, err)
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(modelRatios)))
+
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.Create(&model.User{
+		Id:       1100,
+		Username: "sort-list-user",
+		Password: "password",
+		Group:    "default",
+		Status:   common.UserStatusEnabled,
+	}).Error)
+
+	// Register namespace `unlimit` so `unlimit/glm-5.2` is recognized as a
+	// namespaced model. `deepseek` is intentionally NOT registered, so
+	// `deepseek/deepseek-v4-flash` must stay in the generic bucket.
+	namespace := "unlimit"
+	namespaceEnabled := true
+	require.NoError(t, db.Create(&model.Channel{
+		Id:               8101,
+		Type:             constant.ChannelTypeOpenAI,
+		Key:              "ns-key",
+		Status:           common.ChannelStatusEnabled,
+		Name:             "namespace-channel-unlimit",
+		Models:           "glm-5.2",
+		Group:            "default",
+		Namespace:        &namespace,
+		NamespaceEnabled: &namespaceEnabled,
+	}).Error)
+
+	require.NoError(t, db.Create(&[]model.Ability{
+		// Generic models (mixed case + slash-containing non-namespace name).
+		{Group: "default", Model: "gpt-4", ChannelId: 8101, Enabled: true},
+		{Group: "default", Model: "glm-5.2", ChannelId: 8101, Enabled: true},
+		{Group: "default", Model: "deepseek/deepseek-v4-flash", ChannelId: 8101, Enabled: true},
+		// Namespaced model.
+		{Group: "default", Model: "unlimit/glm-5.2", ChannelId: 8101, Enabled: true},
+	}).Error)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	ctx.Set("id", 1100)
+
+	ListModels(ctx, constant.ChannelTypeOpenAI)
+
+	payload := decodeListModelsPayload(t, recorder)
+	got := make([]string, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		got = append(got, item.Id)
+	}
+
+	// Expected: generic models first, case-insensitive alphabetical, then
+	// namespaced models. `deepseek/...` stays generic because `deepseek` is
+	// not a registered namespace.
+	want := []string{
+		"deepseek/deepseek-v4-flash",
+		"glm-5.2",
+		"gpt-4",
+		"unlimit/glm-5.2",
+	}
+	require.Equal(t, want, got, "models must be sorted: generic first (case-insensitive alpha), then namespaced")
+}
+
 func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	withTieredBillingConfig(t, map[string]string{

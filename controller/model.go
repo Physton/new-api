@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -187,6 +188,38 @@ type modelListGroups struct {
 	ownerGroups []string
 }
 
+// sortOpenAIModelsByNamespace sorts models in place so that generic
+// (non-namespaced) models come first, followed by namespaced models
+// (`ns/model`). Within each group the sort is case-insensitive alphabetical
+// by the model's Id. A model counts as namespaced only when its first slash
+// segment matches a registered channel namespace — ordinary slash-containing
+// names like `deepseek/deepseek-v4-flash` (when `deepseek` is not a registered
+// namespace) stay in the generic bucket. sort.SliceStable keeps the original
+// relative order of models that compare equal (e.g. same Id after lowercasing).
+func sortOpenAIModelsByNamespace(models []dto.OpenAIModels, registeredNamespaces map[string]int) {
+	if len(models) < 2 {
+		return
+	}
+	sort.SliceStable(models, func(i, j int) bool {
+		a, b := models[i], models[j]
+		_, _, aNs := service.ParseNamespaceModel(a.Id, registeredNamespaces)
+		_, _, bNs := service.ParseNamespaceModel(b.Id, registeredNamespaces)
+		if aNs != bNs {
+			// Generic models (aNs == false) come before namespaced models.
+			return !aNs && bNs
+		}
+		// Same group: case-insensitive alphabetical by Id. Tiebreak on the
+		// raw Id so that `GPT-4` and `gpt-4` (if both existed) get a stable,
+		// deterministic order instead of flipping per run.
+		aLower := strings.ToLower(a.Id)
+		bLower := strings.ToLower(b.Id)
+		if aLower != bLower {
+			return aLower < bLower
+		}
+		return a.Id < b.Id
+	})
+}
+
 func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	tokenGroup := common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
@@ -287,6 +320,14 @@ func ListModels(c *gin.Context, modelType int) {
 	for _, modelName := range userModelNames {
 		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel, registeredNamespaces))
 	}
+	// Sort so that generic (non-namespaced) models come first in case-insensitive
+	// alphabetical order, followed by namespaced models (`ns/model`) in the same
+	// order. Applied once here so OpenAI/Anthropic/Gemini output formats share
+	// the same ordering. A model counts as namespaced only when its first slash
+	// segment matches a registered channel namespace — ordinary slash-containing
+	// names like `deepseek/deepseek-v4-flash` (when `deepseek` is not a registered
+	// namespace) stay in the generic bucket.
+	sortOpenAIModelsByNamespace(userOpenAiModels, registeredNamespaces)
 
 	switch modelType {
 	case constant.ChannelTypeAnthropic:

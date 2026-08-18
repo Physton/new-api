@@ -60,10 +60,13 @@ func (channel *Channel) appendNamespaceAbilities(tx *gorm.DB, useDB *gorm.DB) er
 		if model == "" {
 			continue
 		}
-		// Skip models that already look like namespace entries — protects
-		// against double-prefixing when an admin manually writes `a/gpt-4`
-		// into the Models CSV.
-		if strings.Contains(model, "/") {
+		// Skip models that are already prefixed with this channel's own
+		// namespace — protects against double-prefixing when an admin
+		// manually writes `a/gpt-4` into the Models CSV. Models that merely
+		// contain a slash deeper in the name (e.g. `deepseek/deepseek-v4-flash`)
+		// are ordinary upstream model names and must still be prefixed so the
+		// namespaced row `a/deepseek/deepseek-v4-flash` is registered.
+		if strings.HasPrefix(model, namespace+"/") {
 			continue
 		}
 		namespacedModel := namespace + "/" + model

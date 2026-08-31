@@ -112,21 +112,21 @@ func TestNamespaceChannelSelectionViaMemoryCache(t *testing.T) {
 	InitChannelCache()
 
 	// Namespace request must resolve to channel A only (precise routing).
-	got, err := GetRandomSatisfiedChannel("vibecoding", "unlimit/glm-5.2", 0, "")
+	got, err := GetRandomSatisfiedChannel("vibecoding", "unlimit/glm-5.2", 0, nil)
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, channelA.Id, got.Id, "namespace request unlimit/glm-5.2 must route to the namespace channel A")
 
 	// Bare model request must still find a channel (A or B) — regression guard
 	// that the namespace registration did not break bare model load balancing.
-	got, err = GetRandomSatisfiedChannel("vibecoding", "glm-5.2", 0, "")
+	got, err = GetRandomSatisfiedChannel("vibecoding", "glm-5.2", 0, nil)
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Contains(t, []int{channelA.Id, channelB.Id}, got.Id)
 
 	// A namespace that is not registered must not be split — `other/glm-5.2`
 	// has no channel and must return nil (not fall back to bare `glm-5.2`).
-	got, err = GetRandomSatisfiedChannel("vibecoding", "other/glm-5.2", 0, "")
+	got, err = GetRandomSatisfiedChannel("vibecoding", "other/glm-5.2", 0, nil)
 	require.NoError(t, err)
 	assert.Nil(t, got, "unregistered namespace prefix must not fall back to bare model")
 }

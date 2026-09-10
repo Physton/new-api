@@ -20,6 +20,7 @@ import { Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { StatusBadge } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
@@ -40,6 +41,8 @@ interface ModelBadgeProps {
    */
   requestedModel?: string
   className?: string
+  wrapText?: boolean
+  onInspect?: () => void
 }
 
 interface ModelProvider {
@@ -130,28 +133,29 @@ function resolveModelProvider(modelName: string): ModelProvider | null {
   return null
 }
 
-function ModelBadgeContent({
-  modelName,
-  className,
-}: {
-  modelName: string
-  className?: string
-}) {
-  const provider = resolveModelProvider(modelName)
+function ModelBadgeContent(props: ModelBadgeProps) {
+  const provider = resolveModelProvider(props.modelName)
 
   return (
     <StatusBadge
-      copyText={modelName}
+      copyText={props.modelName}
+      copyable={!props.onInspect}
       size='sm'
       showDot={!provider}
-      autoColor={provider ? undefined : modelName}
+      autoColor={provider ? undefined : props.modelName}
       className={cn(
         'border-border/60 bg-muted/30 h-6 max-w-none gap-1.5 rounded-md border px-2 [font-family:var(--font-body)]',
         provider && 'text-foreground',
-        className
+        props.wrapText && 'h-auto min-h-6 max-w-full py-0.5 whitespace-normal',
+        props.className
       )}
     >
-      <span className='flex max-w-none items-center gap-1.5'>
+      <span
+        className={cn(
+          'flex items-center gap-1.5',
+          props.wrapText ? 'max-w-full min-w-0' : 'max-w-none'
+        )}
+      >
         {provider && (
           <span
             className='flex h-[18px] w-[18px] shrink-0 items-center justify-center'
@@ -161,19 +165,21 @@ function ModelBadgeContent({
             {getLobeIcon(provider.icon, 18)}
           </span>
         )}
-        <span className='whitespace-nowrap'>{modelName}</span>
+        <span
+          className={
+            props.wrapText
+              ? 'line-clamp-2 [overflow-wrap:anywhere]'
+              : 'whitespace-nowrap'
+          }
+        >
+          {props.modelName}
+        </span>
       </span>
     </StatusBadge>
   )
 }
 
-function ModelInfoRow({
-  label,
-  value,
-}: {
-  label: string
-  value: string
-}) {
+function ModelInfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className='flex items-start justify-between gap-3'>
       <span className='text-muted-foreground text-xs'>{label}</span>
@@ -197,14 +203,27 @@ export function ModelBadge(props: ModelBadgeProps) {
   // Show the popover whenever there is extra context to reveal: either a
   // mapped upstream model, or a namespace-stripped billing model.
   const hasPopover = Boolean(props.actualModel || hasRequestedModel)
+  const badgeProps: ModelBadgeProps = { ...props, modelName: badgeModelName }
+
+  if (props.onInspect) {
+    return (
+      <Button
+        variant='ghost'
+        aria-label={`${t('Model')}: ${props.modelName}`}
+        aria-haspopup='dialog'
+        onClick={props.onInspect}
+        className='h-auto min-h-8 max-w-full min-w-0 justify-start gap-1 px-0 py-0 text-left font-normal whitespace-normal'
+      >
+        <ModelBadgeContent {...badgeProps} />
+        {props.actualModel && (
+          <Route className='text-muted-foreground size-3 shrink-0' />
+        )}
+      </Button>
+    )
+  }
 
   if (!hasPopover) {
-    return (
-      <ModelBadgeContent
-        modelName={badgeModelName}
-        className={props.className}
-      />
-    )
+    return <ModelBadgeContent {...badgeProps} />
   }
 
   return (
@@ -214,10 +233,7 @@ export function ModelBadge(props: ModelBadgeProps) {
           <button type='button' className='inline-flex items-center gap-1' />
         }
       >
-        <ModelBadgeContent
-          modelName={badgeModelName}
-          className={props.className}
-        />
+        <ModelBadgeContent {...badgeProps} />
         <Route className='text-muted-foreground size-3 shrink-0' />
       </PopoverTrigger>
       <PopoverContent className='w-72'>
@@ -237,10 +253,7 @@ export function ModelBadge(props: ModelBadgeProps) {
             value={props.modelName}
           />
           {props.actualModel && (
-            <ModelInfoRow
-              label={t('Actual Model:')}
-              value={props.actualModel}
-            />
+            <ModelInfoRow label={t('Actual Model:')} value={props.actualModel} />
           )}
         </div>
       </PopoverContent>

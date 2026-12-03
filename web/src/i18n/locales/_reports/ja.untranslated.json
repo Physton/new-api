@@ -1,10 +1,14 @@
 {
   "Billing Model:": "Billing Model:",
+  "Doubao": "Doubao",
   "Enable Namespace Routing": "Enable Namespace Routing",
   "Filter by namespace...": "Filter by namespace...",
   "Lowercase letters, digits, hyphen and underscore only (^[a-z0-9_-]+$). Must be unique across all channels.": "Lowercase letters, digits, hyphen and underscore only (^[a-z0-9_-]+$). Must be unique across all channels.",
   "Namespace": "Namespace",
   "Namespace Routing": "Namespace Routing",
   "Requested Model:": "Requested Model:",
-  "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}.": "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}."
+  "Responses WebSocket": "Responses WebSocket",
+  "SGLang": "SGLang",
+  "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}.": "When enabled, requests like a/gpt-4 route exclusively to this channel. Models on this channel are also exposed under the unified list as {namespace}/{{model}}.",
+  "Zhipu GLM": "Zhipu GLM"
 }

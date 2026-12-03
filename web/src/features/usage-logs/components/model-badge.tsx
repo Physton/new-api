@@ -16,9 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Route } from 'lucide-react'
+import { AlertTriangle, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,7 +28,12 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
+
+import { isResponseModelMismatch } from '../lib/response-model'
+import type { LogOtherData } from '../types'
+import { DetailRow } from './dialogs/log-detail-layout'
 
 interface ModelBadgeProps {
   modelName: string
@@ -40,113 +46,26 @@ interface ModelBadgeProps {
    * the stripped `modelName` plus any mapped `actualModel`.
    */
   requestedModel?: string
+  responseModel?: LogOtherData['response_model']
   className?: string
   wrapText?: boolean
   onInspect?: () => void
 }
 
-interface ModelProvider {
-  icon: string
-  label: string
-}
-
-function resolveModelProvider(modelName: string): ModelProvider | null {
-  const model = modelName.toLowerCase()
-  const hasAny = (keywords: string[]) =>
-    keywords.some((keyword) => model.includes(keyword))
-
-  if (
-    hasAny([
-      'gpt-',
-      'chatgpt-',
-      'text-embedding-',
-      'omni-moderation',
-      'dall-e',
-      'whisper',
-      'tts-',
-    ]) ||
-    /\bo[134](?:-|$)/.test(model)
-  ) {
-    return { icon: 'OpenAI.Color', label: 'OpenAI' }
-  }
-  if (hasAny(['claude-', 'anthropic'])) {
-    return { icon: 'Claude.Color', label: 'Claude' }
-  }
-  if (hasAny(['gemini-', 'learnlm-'])) {
-    return { icon: 'Gemini.Color', label: 'Gemini' }
-  }
-  if (hasAny(['grok-', 'xai-'])) {
-    return { icon: 'Grok.Color', label: 'Grok' }
-  }
-  if (hasAny(['deepseek-'])) {
-    return { icon: 'DeepSeek.Color', label: 'DeepSeek' }
-  }
-  if (hasAny(['qwen', 'qwq-'])) {
-    return { icon: 'Qwen.Color', label: 'Qwen' }
-  }
-  if (hasAny(['doubao-', 'volcengine'])) {
-    return { icon: 'Doubao.Color', label: 'Doubao' }
-  }
-  if (hasAny(['moonshot-', 'kimi-'])) {
-    return { icon: 'Moonshot.Color', label: 'Moonshot' }
-  }
-  if (hasAny(['minimax', 'abab'])) {
-    return { icon: 'Minimax.Color', label: 'MiniMax' }
-  }
-  if (hasAny(['glm-', 'chatglm', 'cogview', 'cogvideo'])) {
-    return { icon: 'Zhipu.Color', label: 'Zhipu' }
-  }
-  if (hasAny(['mimo-'])) {
-    return { icon: 'XiaomiMiMo', label: 'MiMo' }
-  }
-  if (hasAny(['ernie'])) {
-    return { icon: 'Wenxin.Color', label: 'Baidu' }
-  }
-  if (hasAny(['spark'])) {
-    return { icon: 'Spark.Color', label: 'iFlyTek' }
-  }
-  if (hasAny(['hunyuan'])) {
-    return { icon: 'Hunyuan.Color', label: 'Tencent' }
-  }
-  if (hasAny(['baichuan'])) {
-    return { icon: 'Baichuan.Color', label: 'Baichuan' }
-  }
-  if (hasAny(['internlm'])) {
-    return { icon: 'InternLM.Color', label: 'InternLM' }
-  }
-  if (hasAny(['step-'])) {
-    return { icon: 'Stepfun.Color', label: 'StepFun' }
-  }
-  if (hasAny(['yi-'])) {
-    return { icon: 'Yi.Color', label: 'Yi' }
-  }
-  if (hasAny(['mistral-', 'mixtral-'])) {
-    return { icon: 'Mistral.Color', label: 'Mistral' }
-  }
-  if (hasAny(['llama-', 'meta-'])) {
-    return { icon: 'Meta.Color', label: 'Meta' }
-  }
-  if (hasAny(['command-', 'cohere-'])) {
-    return { icon: 'Cohere.Color', label: 'Cohere' }
-  }
-
-  return null
-}
-
-function ModelBadgeContent(props: ModelBadgeProps) {
+function ModelBadgeContent(props: ModelBadgeProps & { copyable: boolean }) {
   const provider = resolveModelProvider(props.modelName)
 
   return (
     <StatusBadge
       copyText={props.modelName}
-      copyable={!props.onInspect}
+      copyable={props.copyable}
       size='sm'
-      showDot={!provider}
-      autoColor={provider ? undefined : props.modelName}
+      showDot={!provider?.icon}
+      autoColor={provider?.icon ? undefined : props.modelName}
       className={cn(
         'border-border/60 bg-muted/30 h-6 max-w-none gap-1.5 rounded-md border px-2 [font-family:var(--font-body)]',
-        provider && 'text-foreground',
-        props.wrapText && 'h-auto min-h-6 max-w-full py-0.5 whitespace-normal',
+        provider?.icon && 'text-foreground',
+        props.wrapText && 'h-auto min-h-6 max-w-full py-px whitespace-normal',
         props.className
       )}
     >
@@ -156,11 +75,11 @@ function ModelBadgeContent(props: ModelBadgeProps) {
           props.wrapText ? 'max-w-full min-w-0' : 'max-w-none'
         )}
       >
-        {provider && (
+        {provider?.icon && (
           <span
             className='flex h-[18px] w-[18px] shrink-0 items-center justify-center'
-            title={provider.label}
-            aria-label={provider.label}
+            title={provider.label ?? provider.name}
+            aria-label={provider.label ?? provider.name}
           >
             {getLobeIcon(provider.icon, 18)}
           </span>
@@ -168,7 +87,7 @@ function ModelBadgeContent(props: ModelBadgeProps) {
         <span
           className={
             props.wrapText
-              ? 'line-clamp-2 [overflow-wrap:anywhere]'
+              ? 'line-clamp-2 leading-5 [overflow-wrap:anywhere]'
               : 'whitespace-nowrap'
           }
         >
@@ -190,7 +109,6 @@ function ModelInfoRow({ label, value }: { label: string; value: string }) {
 
 export function ModelBadge(props: ModelBadgeProps) {
   const { t } = useTranslation()
-
   // When the raw request model differs from the stored `modelName` (namespace
   // routing), the badge shows the raw request so users see what they typed
   // (e.g. `a/gpt-4`). Otherwise fall back to `modelName`.
@@ -199,64 +117,187 @@ export function ModelBadge(props: ModelBadgeProps) {
   const badgeModelName = hasRequestedModel
     ? (props.requestedModel as string)
     : props.modelName
-
-  // Show the popover whenever there is extra context to reveal: either a
-  // mapped upstream model, or a namespace-stripped billing model.
-  const hasPopover = Boolean(props.actualModel || hasRequestedModel)
   const badgeProps: ModelBadgeProps = { ...props, modelName: badgeModelName }
+  const mismatch = isResponseModelMismatch(props.responseModel)
+  const responseModelLabel =
+    mismatch && props.responseModel
+      ? t('Response model: {{model}}', {
+          model: props.responseModel.returned_model,
+        })
+      : ''
+  const modelLabel = `${t('Model')}: ${badgeModelName}${responseModelLabel ? `, ${responseModelLabel}` : ''}`
+  const hasDetails =
+    !!props.actualModel ||
+    hasRequestedModel ||
+    !!(
+      props.responseModel &&
+      (mismatch ||
+        props.responseModel.returned_model !==
+          props.responseModel.requested_model ||
+        (props.responseModel.upstream_model &&
+          props.responseModel.upstream_model !==
+            props.responseModel.requested_model))
+    )
+
+  if (!hasDetails) {
+    if (props.onInspect) {
+      return (
+        <CopyButton
+          value={badgeModelName}
+          aria-label={modelLabel}
+          size='sm'
+          iconClassName='hidden'
+          className='h-auto min-h-8 max-w-full min-w-0 justify-start px-0 py-0 text-left font-normal whitespace-normal'
+        >
+          <ModelBadgeContent {...badgeProps} copyable={false} />
+        </CopyButton>
+      )
+    }
+    return <ModelBadgeContent {...badgeProps} copyable />
+  }
+
+  const content = (
+    <>
+      <ModelBadgeContent {...badgeProps} copyable={false} />
+      {mismatch && (
+        <StatusBadge
+          icon={AlertTriangle}
+          label={responseModelLabel}
+          variant='warning'
+          copyable={false}
+        />
+      )}
+      {!mismatch && (props.actualModel || hasRequestedModel) && (
+        <Route
+          className='text-muted-foreground size-3 shrink-0'
+          aria-hidden='true'
+        />
+      )}
+    </>
+  )
 
   if (props.onInspect) {
     return (
       <Button
         variant='ghost'
-        aria-label={`${t('Model')}: ${props.modelName}`}
+        aria-label={modelLabel}
         aria-haspopup='dialog'
         onClick={props.onInspect}
-        className='h-auto min-h-8 max-w-full min-w-0 justify-start gap-1 px-0 py-0 text-left font-normal whitespace-normal'
+        className='h-auto min-h-8 max-w-full min-w-0 flex-wrap justify-start gap-1 px-0 py-0 text-left font-normal whitespace-normal'
       >
-        <ModelBadgeContent {...badgeProps} />
-        {props.actualModel && (
-          <Route className='text-muted-foreground size-3 shrink-0' />
-        )}
+        {content}
       </Button>
     )
-  }
-
-  if (!hasPopover) {
-    return <ModelBadgeContent {...badgeProps} />
   }
 
   return (
     <Popover>
       <PopoverTrigger
         render={
-          <button type='button' className='inline-flex items-center gap-1' />
+          <Button
+            variant='ghost'
+            aria-label={modelLabel}
+            className='h-auto max-w-full min-w-0 flex-wrap justify-start gap-1 p-0 font-normal'
+          />
         }
       >
-        <ModelBadgeContent {...badgeProps} />
-        <Route className='text-muted-foreground size-3 shrink-0' />
+        {content}
       </PopoverTrigger>
-      <PopoverContent className='w-72'>
-        <div className='space-y-2'>
-          {hasRequestedModel && (
+      <PopoverContent className='w-96 max-w-[calc(100vw-2rem)]'>
+        {props.responseModel ? (
+          <ResponseModelDetails observation={props.responseModel} />
+        ) : (
+          <div className='space-y-2'>
+            {hasRequestedModel && (
+              <ModelInfoRow
+                label={t('Requested Model:')}
+                value={props.requestedModel as string}
+              />
+            )}
+            {/* The stripped/billing model. For namespace requests this is the
+                `gpt-4` after stripping `a/`; for ordinary mapped requests it
+                equals the original request and is shown as "Request Model:" to
+                preserve legacy wording. */}
             <ModelInfoRow
-              label={t('Requested Model:')}
-              value={props.requestedModel as string}
+              label={
+                hasRequestedModel ? t('Billing Model:') : t('Request Model:')
+              }
+              value={props.modelName}
             />
-          )}
-          {/* The stripped/billing model. For namespace requests this is the
-              `gpt-4` after stripping `a/`; for ordinary mapped requests it
-              equals the original request and is shown as "Request Model:" to
-              preserve legacy wording. */}
-          <ModelInfoRow
-            label={hasRequestedModel ? t('Billing Model:') : t('Request Model:')}
-            value={props.modelName}
-          />
-          {props.actualModel && (
-            <ModelInfoRow label={t('Actual Model:')} value={props.actualModel} />
-          )}
-        </div>
+            {props.actualModel && (
+              <ModelInfoRow
+                label={t('Actual Model:')}
+                value={props.actualModel}
+              />
+            )}
+          </div>
+        )}
       </PopoverContent>
     </Popover>
+  )
+}
+
+export function ResponseModelDetails(props: {
+  observation: NonNullable<LogOtherData['response_model']>
+}) {
+  const { t } = useTranslation()
+  const mismatch = isResponseModelMismatch(props.observation)
+
+  return (
+    <div className='min-w-0 space-y-2'>
+      {mismatch && (
+        <StatusBadge
+          icon={AlertTriangle}
+          label={t('Response model: {{model}}', {
+            model: props.observation.returned_model,
+          })}
+          variant='warning'
+          copyable={false}
+          className='h-auto whitespace-normal'
+        />
+      )}
+      {[
+        {
+          label: t('Request Model'),
+          value: props.observation.requested_model,
+        },
+        {
+          label: t('Upstream Model'),
+          value:
+            props.observation.upstream_model ||
+            props.observation.requested_model,
+        },
+        {
+          label: t('Response Model'),
+          value: props.observation.returned_model,
+        },
+      ].map((model) => (
+        <DetailRow
+          key={model.label}
+          label={model.label}
+          value={
+            <span className='inline-flex max-w-full items-start gap-1 align-top'>
+              <span className='min-w-0 leading-5 wrap-anywhere'>
+                {model.value}
+              </span>
+              <CopyButton
+                value={model.value}
+                className='size-5'
+                iconClassName='size-3'
+                aria-label={t('Copy {{field}}', { field: model.label })}
+              />
+            </span>
+          }
+          mono
+        />
+      ))}
+      {mismatch && (
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'The upstream returned a model name different from both the requested and upstream models. Aliases or dated versions may also cause this; this warning alone does not prove model substitution.'
+          )}
+        </p>
+      )}
+    </div>
   )
 }

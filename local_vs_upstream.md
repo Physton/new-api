@@ -2,7 +2,7 @@
 
 > 本文件说明本仓库（`Physton/new-api`）相对上游 `QuantumNous/new-api` 做了哪些改动、怎么实现的，以及以后上游更新时如何安全合并。
 >
-> 状态基线（2026-12-03 核实）：本地 `main @ e3e0f4318`（tag `v2.0.4`），上游 `main @ 5911c8cca`，上次同步点 `bdef11750`（2026-09-09），本地领先 12 个提交、落后 418 个提交。数字每次同步后请更新本段与第 5 节。
+> 状态基线（2026-12-04 核实）：本地 `main @ 7e917d179`（tag `v2.0.5`），上游 `main @ 080997bf2`，上次同步点 `080997bf2`（2026-12-04，合并提交 `7e917d179`，本次仅 1 个上游提交、无冲突），本地领先 16 个提交、落后 0 个提交。数字每次同步后请更新本段与第 4.1 节。
 
 ---
 
@@ -189,12 +189,15 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 上游同期新增了 `pluginkit/`、`tokenkit/`、`pkg/cachex`，以及大量计费/插件能力，和本地功能不冲突，但会放大文本冲突面。
 
-### 4.1 当前冲突面（`git merge-tree` 预演，20 个文件）
+### 4.1 当前冲突面
 
-- **后端核心 6**：`controller/channel-test.go`、`controller/model.go`、`controller/relay.go`、`middleware/distributor.go`、`model/channel.go`、`model/log.go`
-- **Relay/DTO 2**：`relay/common/relay_info.go`、`relaykit/dto/channel_settings.go`
-- **前端 5**：`channels-table.tsx`、`channel-mutate-drawer.tsx`、`common-logs-columns.tsx`、`model-badge.tsx`、`lib/format.ts`
-- **i18n 7**：7 个语言 JSON
+- 2026-12-04 同步 `080997bf2`：`git merge-tree --write-tree HEAD upstream/main` 预演无冲突，实际合并也无冲突，上游仅改动 7 个文件，`controller/relay.go` 自动合并。
+- 下一轮同步前请重新预演并更新本节。
+- 以下为 2026-12-04 上一轮同步 `5911c8cca`（合并提交 `e791fda99`）的预演清单，冲突已全部解决，保留作参考：
+  - **后端核心 6**：`controller/channel-test.go`、`controller/model.go`、`controller/relay.go`、`middleware/distributor.go`、`model/channel.go`、`model/log.go`
+  - **Relay/DTO 2**：`relay/common/relay_info.go`、`relaykit/dto/channel_settings.go`
+  - **前端 5**：`channels-table.tsx`、`channel-mutate-drawer.tsx`、`common-logs-columns.tsx`、`model-badge.tsx`、`lib/format.ts`
+  - **i18n 7**：7 个语言 JSON
 
 另有 37 个双方都改过的文件**文本可自动合并但语义需复核**：`model/ability.go`、`model/channel_cache.go`、`service/{quota,text_quota,violation_fee,task_billing}.go`、`relay/mjproxy_handler.go`、`constant/context_key.go`、`controller/{channel,channel_authz}.go`、前端 `types.ts` / `channel-form.ts` 等。
 
@@ -323,4 +326,5 @@ git reset --hard backup/pre-sync-YYYYMMDD   # 合并后发现问题
 
 | 日期 | 内容 |
 | --- | --- |
+| 2026-12-04 | 同步 `080997bf2`（+1 提交，无冲突，合并提交 `7e917d179`）；更新第 1 节基线与第 4.1 节冲突面；`go build`、Go 测试与前端构建通过，前端 lint 失败为上游既有问题（147 错误，上游 CI 未执行 lint） |
 | 2026-12-03 | 首次成文：基线 e3e0f4318 / 上游 5911c8cca，落后 418 提交，预演冲突 20 文件 |

@@ -274,7 +274,18 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
+// modelListPolicy applies the same token and pricing visibility rules to
+// the host model lists and to plugin-native model discovery.
+type modelListPolicy struct {
+	acceptUnsetPrice bool
+	limited          bool
+	models           map[string]bool
+	// registeredNamespaces is hoisted once per request so that billingName can
+	// peel a namespace prefix without a per-model channel lookup.
+	registeredNamespaces map[string]int
+}
+
+func requestModelListPolicy(c *gin.Context) modelListPolicy {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
 		userId := c.GetInt("id")
@@ -286,6 +297,36 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 
+	limits, _ := common.GetContextKeyType[map[string]bool](c, constant.ContextKeyTokenModelLimit)
+	return modelListPolicy{
+		acceptUnsetPrice:     acceptUnsetRatioModel,
+		limited:              common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled),
+		models:               limits,
+		registeredNamespaces: model.GetRegisteredNamespaces(),
+	}
+}
+
+func (p modelListPolicy) allows(name string) bool {
+	if p.limited && !p.models[name] && !p.models[ratio_setting.RoutingMatchModelName(name)] {
+		return false
+	}
+	return p.acceptUnsetPrice || helper.HasModelBillingConfig(p.billingName(name))
+}
+
+// billingName maps a visible model name to the name its pricing is configured
+// under. Namespace-prefixed models (`a/gpt-4`) bill as their upstream model
+// (`gpt-4`), so the prefix must be peeled before HasModelBillingConfig;
+// otherwise namespace models are silently filtered out of /v1/models even
+// though their abilities are registered. Non-namespace models keep their name.
+func (p modelListPolicy) billingName(name string) string {
+	if _, upstream, ok := service.ParseNamespaceModel(name, p.registeredNamespaces); ok {
+		return upstream
+	}
+	return name
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	policy := requestModelListPolicy(c)
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
@@ -296,42 +337,13 @@ func ListModels(c *gin.Context, modelType int) {
 		return
 	}
 	ownerGroups := groups.ownerGroups
-	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
-	var tokenModelLimit map[string]bool
-	if modelLimitEnable {
-		s, ok := common.GetContextKey(c, constant.ContextKeyTokenModelLimit)
-		if ok {
-			tokenModelLimit, _ = s.(map[string]bool)
-		}
-		if tokenModelLimit == nil {
-			tokenModelLimit = map[string]bool{}
-		}
-	}
-	// Hoist the registered-namespace lookup once: namespace-prefixed models
-	// (e.g. `a/gpt-4`) bill under the upstream model name (`gpt-4`), so the
-	// billing-config filter below must peel the prefix before calling
-	// HasModelBillingConfig. Without this, namespace models are silently
-	// filtered out of /v1/models even though their abilities are registered.
-	registeredNamespaces := model.GetRegisteredNamespaces()
+	// Namespace-prefixed models (`a/gpt-4`) are built and sorted against the
+	// registered namespaces; the policy already carries the same snapshot.
+	registeredNamespaces := policy.registeredNamespaces
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
-		if modelLimitEnable {
-			matchingName := ratio_setting.RoutingMatchModelName(modelName)
-			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
-				continue
-			}
-		}
-		if !acceptUnsetRatioModel {
-			// Namespace models bill as their upstream model (§4.3), so check
-			// billing config against the stripped name. Non-namespace models
-			// keep `billingName == modelName`.
-			billingName := modelName
-			if _, upstream, ok := service.ParseNamespaceModel(modelName, registeredNamespaces); ok {
-				billingName = upstream
-			}
-			if !helper.HasModelBillingConfig(billingName) {
-				continue
-			}
+		if !policy.allows(modelName) {
+			continue
 		}
 		userModelNames = append(userModelNames, modelName)
 	}

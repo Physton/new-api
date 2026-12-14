@@ -2,7 +2,7 @@
 
 > 本文件说明本仓库（`Physton/new-api`）相对上游 `QuantumNous/new-api` 做了哪些改动、怎么实现的，以及以后上游更新时如何安全合并。
 >
-> 状态基线（2026-12-04 核实）：本地 `main @ 7e917d179`（tag `v2.0.5`），上游 `main @ 080997bf2`，上次同步点 `080997bf2`（2026-12-04，合并提交 `7e917d179`，本次仅 1 个上游提交、无冲突），本地领先 16 个提交、落后 0 个提交。数字每次同步后请更新本段与第 4.1 节。
+> 状态基线（2026-12-14 核实）：本地 `main @ 81c5300b9`（tag `v2.0.5`），上次同步点 `bc4b67acf`（2026-12-13 合并，合并提交 `81c5300b9`，本轮 1 个上游提交、1 个冲突文件 `controller/model.go`）；当前上游 `main @ 75bc8dcf8`，本地领先上游 21 个提交、落后 26 个提交（这 26 个提交在本轮同步之后才进入上游）。数字每次同步后请更新本段与第 4.1 节；第 3 节的文件数按「相对上次同步点」统计，避免上游继续前进时口径漂移。
 
 ---
 
@@ -159,18 +159,20 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ---
 
-## 3. 本地改动清单（53 文件）
+## 3. 本地改动清单（59 文件，口径 `git diff --name-only bc4b67acf..HEAD`）
 
 | 层 | 文件 |
 | --- | --- |
 | 核心 | `service/namespace.go`、`model/ability_namespace.go`、`model/channel_namespace.go`、`model/ability_namespace_test.go` |
 | 数据 | `model/channel.go`、`model/ability.go`、`model/channel_cache.go`、`constant/context_key.go` |
-| 请求 | `middleware/distributor.go`、`controller/relay.go`、`relay/common/relay_info.go` |
+| 请求/选路 | `middleware/distributor.go`、`controller/relay.go`、`service/channel_select.go`（namespace 跳过亲和）、`service/relay_error.go`（禁止回退短路）、`relay/common/relay_info.go` |
 | 计费/日志 | `service/quota.go`、`service/text_quota.go`、`service/violation_fee.go`、`service/task_billing.go`、`model/log.go`、`relay/mjproxy_handler.go`、`controller/channel-test.go` |
-| 模型列表 | `controller/model.go`、`controller/model_list_test.go`、`relaykit/dto/pricing.go` |
-| 管理端 | `controller/channel.go`、`relaykit/dto/channel_settings.go`（sync 状态字段）、前端 6 个文件 + 7 个 i18n |
-| CI | `.github/workflows/*` 推 `physton/new-api` 镜像、关闭原生构建 |
-| 其它 | `.gitignore` 增加 `/ai` |
+| 模型列表 | `controller/model.go`、`controller/model_list_test.go`、`controller/model_owned_by_test.go`（`buildOpenAIModel` 多一个 namespace 参数）、`relaykit/dto/pricing.go` |
+| 渠道管理 | `controller/channel.go`、`controller/channel_authz.go`（namespace 字段列入非敏感字段）、`relaykit/dto/channel_settings.go`（sync 状态字段） |
+| 管理端前端 | `web/src/features/channels/` 的 `types.ts`、`lib/channel-form.ts`、`components/channels-table.tsx`、`components/drawers/channel-mutate-drawer.tsx`；`web/src/features/usage-logs/` 10 个文件（`data/schema.ts`、`lib/format.ts`、`components/columns/common-logs-columns.tsx`、`components/model-badge.tsx` 及 6 个测试） |
+| i18n | `web/src/i18n/locales/{en,zh,zh-TW,fr,ru,ja,vi}.json`，另含 `_reports/{fr,ja,ru,vi}.untranslated.json` 4 个未翻译报告 |
+| CI | `.github/workflows/{docker-build,docker-image-branch,electron-build,release}.yml` 推 `physton/new-api` 镜像、关闭原生构建 |
+| 其它 | `.gitignore` 增加 `/ai`、`web/pnpm-lock.yaml`、本文件 `local_vs_upstream.md` |
 
 ---
 
@@ -191,15 +193,16 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ### 4.1 当前冲突面
 
-- 2026-12-04 同步 `080997bf2`：`git merge-tree --write-tree HEAD upstream/main` 预演无冲突，实际合并也无冲突，上游仅改动 7 个文件，`controller/relay.go` 自动合并。
-- 下一轮同步前请重新预演并更新本节。
-- 以下为 2026-12-04 上一轮同步 `5911c8cca`（合并提交 `e791fda99`）的预演清单，冲突已全部解决，保留作参考：
+- 2026-12-13 同步 `bc4b67acf`（#8616 插件只读 GET 路由，上游改动 35 个文件）：`git merge-tree --write-tree HEAD upstream/main` 预演即报 `controller/model.go` 一处冲突，实合并也只有这一处。上游把 `ListModels` 内联的 token 模型限制与计费可见性抽成 `modelListPolicy` / `requestModelListPolicy` / `allows`，供新增的 `controller/plugin_read.go` 复用；解决方式是把本地命名空间逻辑并入该策略本身——新增 `registeredNamespaces` 字段（在 `requestModelListPolicy` 内 hoist `model.GetRegisteredNamespaces()`）与 `billingName()` 剥前缀，`allows()` 用它判断计费配置，`ListModels` 改为 `policy.allows(modelName)` 并复用 `policy.registeredNamespaces` 驱动 `OwnedBy/Root` 与排序。副作用需知悉：插件本机模型发现（`pluginReadScope`）与 `/v1/models` 现在共用同一套 namespace 可见性规则。
+- 2026-12-11 同步 `bdad0460`（#8602）与 2026-12-10 同步 `7572c7598`（#8595）均无冲突。
+- 上游在本轮之后又前进 26 个提交（截至 2026-12-14 为 `75bc8dcf8`），本轮未合并；下轮同步前请重新预演并更新本节。
+- 以下为更早一轮（2026-12-04 同步 `5911c8cca`，合并提交 `e791fda99`）的预演清单，冲突已全部解决，仅作历史参考，不代表当前冲突面：
   - **后端核心 6**：`controller/channel-test.go`、`controller/model.go`、`controller/relay.go`、`middleware/distributor.go`、`model/channel.go`、`model/log.go`
   - **Relay/DTO 2**：`relay/common/relay_info.go`、`relaykit/dto/channel_settings.go`
   - **前端 5**：`channels-table.tsx`、`channel-mutate-drawer.tsx`、`common-logs-columns.tsx`、`model-badge.tsx`、`lib/format.ts`
   - **i18n 7**：7 个语言 JSON
 
-另有 37 个双方都改过的文件**文本可自动合并但语义需复核**：`model/ability.go`、`model/channel_cache.go`、`service/{quota,text_quota,violation_fee,task_billing}.go`、`relay/mjproxy_handler.go`、`constant/context_key.go`、`controller/{channel,channel_authz}.go`、前端 `types.ts` / `channel-form.ts` 等。
+上述 2026-12-04 那轮另有 37 个双方都改过的文件**文本可自动合并但语义需复核**（历史数据）：`model/ability.go`、`model/channel_cache.go`、`service/{quota,text_quota,violation_fee,task_billing}.go`、`relay/mjproxy_handler.go`、`constant/context_key.go`、`controller/{channel,channel_authz}.go`、前端 `types.ts` / `channel-form.ts` 等。
 
 ### 4.2 语义陷阱（比文本冲突重要）
 
@@ -326,5 +329,7 @@ git reset --hard backup/pre-sync-YYYYMMDD   # 合并后发现问题
 
 | 日期 | 内容 |
 | --- | --- |
+| 2026-12-14 | 更新第 1 节基线（本地 `81c5300b9` / 上次同步点 `bc4b67acf` / 当前上游 `75bc8dcf8`，领先 21、落后 26）、第 3 节清单（53 → 59 文件，口径改为相对上次同步点）与第 4.1 节冲突面 |
+| 2026-12-13 | 同步 `bc4b67acf`（+1 提交 #8616，1 个冲突 `controller/model.go`，合并提交 `81c5300b9`）；把 namespace 计费可见性并入上游新的 `modelListPolicy`；`go build`、五包 Go 测试、三个子模块 `GOWORK=off` 构建/测试、`bun run build` 通过，`bun run lint` 仍为上游既有 66 warnings / 145 errors |
 | 2026-12-04 | 同步 `080997bf2`（+1 提交，无冲突，合并提交 `7e917d179`）；更新第 1 节基线与第 4.1 节冲突面；`go build`、Go 测试与前端构建通过，前端 lint 失败为上游既有问题（147 错误，上游 CI 未执行 lint） |
 | 2026-12-03 | 首次成文：基线 e3e0f4318 / 上游 5911c8cca，落后 418 提交，预演冲突 20 文件 |

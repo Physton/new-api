@@ -2,7 +2,7 @@
 
 > 本文件说明本仓库（`Physton/new-api`）相对上游 `QuantumNous/new-api` 做了哪些改动、怎么实现的，以及以后上游更新时如何安全合并。
 >
-> 状态基线（2026-12-14 核实）：本地 `main @ 81c5300b9`（tag `v2.0.5`），上次同步点 `bc4b67acf`（2026-12-13 合并，合并提交 `81c5300b9`，本轮 1 个上游提交、1 个冲突文件 `controller/model.go`）；当前上游 `main @ 75bc8dcf8`，本地领先上游 21 个提交、落后 26 个提交（这 26 个提交在本轮同步之后才进入上游）。数字每次同步后请更新本段与第 4.1 节；第 3 节的文件数按「相对上次同步点」统计，避免上游继续前进时口径漂移。
+> 状态基线（2026-12-15 核实）：本地 `main @ 2bf7388c0`（`git describe` 为 `v2.0.5-41-g2bf7388c0`），上次同步点 `65e80c796`（2026-12-14 分两轮合并：先合 26 个上游提交至 `8ce5168cb`，再合 `65e80c796`（#8639）至 `2bf7388c0`，两轮均无冲突）；当前上游 `main @ 65e80c796`，本地领先上游 24 个提交、落后 0 个提交。数字每次同步后请更新本段与第 4.1 节；第 3 节的文件数按「相对上次同步点」统计，避免上游继续前进时口径漂移。
 
 ---
 
@@ -159,7 +159,7 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ---
 
-## 3. 本地改动清单（59 文件，口径 `git diff --name-only bc4b67acf..HEAD`）
+## 3. 本地改动清单（59 文件，口径 `git diff --name-only 65e80c796..HEAD`）
 
 | 层 | 文件 |
 | --- | --- |
@@ -193,9 +193,10 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ### 4.1 当前冲突面
 
+- 2026-12-14 同步分两轮：先合 26 个上游提交（上游 tip `75bc8dcf8`，合并提交 `8ce5168cb`），再合 `65e80c796`（#8639，仅调整 web channel-configuration 测试的 switch 计数，合并提交 `2bf7388c0`），两轮均无冲突。
+- 2026-12-15 复查：上游 `main` 仍为 `65e80c796`，无新增提交，未合并；冲突面与上一轮相同（见下条），下轮上游前进后需重新预演并更新本节。
 - 2026-12-13 同步 `bc4b67acf`（#8616 插件只读 GET 路由，上游改动 35 个文件）：`git merge-tree --write-tree HEAD upstream/main` 预演即报 `controller/model.go` 一处冲突，实合并也只有这一处。上游把 `ListModels` 内联的 token 模型限制与计费可见性抽成 `modelListPolicy` / `requestModelListPolicy` / `allows`，供新增的 `controller/plugin_read.go` 复用；解决方式是把本地命名空间逻辑并入该策略本身——新增 `registeredNamespaces` 字段（在 `requestModelListPolicy` 内 hoist `model.GetRegisteredNamespaces()`）与 `billingName()` 剥前缀，`allows()` 用它判断计费配置，`ListModels` 改为 `policy.allows(modelName)` 并复用 `policy.registeredNamespaces` 驱动 `OwnedBy/Root` 与排序。副作用需知悉：插件本机模型发现（`pluginReadScope`）与 `/v1/models` 现在共用同一套 namespace 可见性规则。
 - 2026-12-11 同步 `bdad0460`（#8602）与 2026-12-10 同步 `7572c7598`（#8595）均无冲突。
-- 上游在本轮之后又前进 26 个提交（截至 2026-12-14 为 `75bc8dcf8`），本轮未合并；下轮同步前请重新预演并更新本节。
 - 以下为更早一轮（2026-12-04 同步 `5911c8cca`，合并提交 `e791fda99`）的预演清单，冲突已全部解决，仅作历史参考，不代表当前冲突面：
   - **后端核心 6**：`controller/channel-test.go`、`controller/model.go`、`controller/relay.go`、`middleware/distributor.go`、`model/channel.go`、`model/log.go`
   - **Relay/DTO 2**：`relay/common/relay_info.go`、`relaykit/dto/channel_settings.go`
@@ -329,6 +330,8 @@ git reset --hard backup/pre-sync-YYYYMMDD   # 合并后发现问题
 
 | 日期 | 内容 |
 | --- | --- |
+| 2026-12-15 | 更新第 1 节基线（本地 `2bf7388c0` / 上次同步点 `65e80c796` / 当前上游 `65e80c796`，领先 24、落后 0）、第 3 节口径（改为 `65e80c796..HEAD`，仍 59 文件）与第 4.1 节冲突面；复查上游无新增提交，本轮未合并、未验证 |
+| 2026-12-14 | 同步两轮均无冲突：26 个上游提交（合并提交 `8ce5168cb`）+ `65e80c796`（#8639，合并提交 `2bf7388c0`）；`go build`、27 个 Go 包测试、三个子模块 `GOWORK=off` 构建/测试、`bun run build`、`bun run test`（243 文件 / 2983 用例）通过，`bun run lint` 仍为上游既有问题 |
 | 2026-12-14 | 更新第 1 节基线（本地 `81c5300b9` / 上次同步点 `bc4b67acf` / 当前上游 `75bc8dcf8`，领先 21、落后 26）、第 3 节清单（53 → 59 文件，口径改为相对上次同步点）与第 4.1 节冲突面 |
 | 2026-12-13 | 同步 `bc4b67acf`（+1 提交 #8616，1 个冲突 `controller/model.go`，合并提交 `81c5300b9`）；把 namespace 计费可见性并入上游新的 `modelListPolicy`；`go build`、五包 Go 测试、三个子模块 `GOWORK=off` 构建/测试、`bun run build` 通过，`bun run lint` 仍为上游既有 66 warnings / 145 errors |
 | 2026-12-04 | 同步 `080997bf2`（+1 提交，无冲突，合并提交 `7e917d179`）；更新第 1 节基线与第 4.1 节冲突面；`go build`、Go 测试与前端构建通过，前端 lint 失败为上游既有问题（147 错误，上游 CI 未执行 lint） |

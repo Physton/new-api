@@ -38,7 +38,11 @@ func InitChannelCache() {
 	newChannelId2channel := make(map[int]*Channel)
 	newChannel2advancedCustomConfig := make(map[int]*kitdto.AdvancedCustomConfig)
 	var channels []*Channel
-	DB.Find(&channels)
+	if err := DB.Find(&channels).Error; err != nil {
+		// Publishing a cache built from no channels would drop every route.
+		common.SysError(common.LogText("channel cache: failed to load channels, keeping the previous cache: %v", err))
+		return
+	}
 	for _, channel := range channels {
 		newChannelId2channel[channel.Id] = channel
 		if channel.Type == constant.ChannelTypeAdvancedCustom {
@@ -48,7 +52,11 @@ func InitChannelCache() {
 		}
 	}
 	var abilities []*Ability
-	DB.Find(&abilities)
+	abilitiesErr := DB.Find(&abilities).Error
+	if abilitiesErr != nil {
+		// Routes below come from channels; abilities only names the groups.
+		common.SysError(common.LogText("channel cache: failed to load abilities, building routes from channels only: %v", abilitiesErr))
+	}
 	groups := make(map[string]bool)
 	for _, ability := range abilities {
 		groups[ability.Group] = true
@@ -61,7 +69,6 @@ func InitChannelCache() {
 		if channel.Status != common.ChannelStatusEnabled {
 			continue // skip disabled channels
 		}
-		groups := channel.GetGroups()
 		// Hoist once per channel: the namespaced model names are the same for
 		// every group. Registering them here keeps the in-memory
 		// group2model2channels cache in sync with the abilities table (which
@@ -70,19 +77,23 @@ func InitChannelCache() {
 		// GetRandomSatisfiedChannel would reject it with "No available
 		// channel" because the cache only knew the bare `gpt-4` name.
 		namespacedModels := channel.GetNamespacedModels()
-		for _, group := range groups {
-			models := channel.GetModels()
-			for _, model := range models {
-				if _, ok := newGroup2model2channels[group][model]; !ok {
-					newGroup2model2channels[group][model] = make([]int, 0)
+		for _, group := range channel.GetGroups() {
+			// Channels and abilities are read in two queries without a shared
+			// snapshot, and a channel write updates the two tables separately.
+			// An edit between the reads can leave a group out of abilities.
+			model2channels := newGroup2model2channels[group]
+			if model2channels == nil {
+				if abilitiesErr == nil {
+					common.SysLog(common.LogText("channel cache: group %q of channel #%d has no abilities rows", group, channel.Id))
 				}
-				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
+				model2channels = make(map[string][]int)
+				newGroup2model2channels[group] = model2channels
+			}
+			for _, model := range channel.GetModels() {
+				model2channels[model] = append(model2channels[model], channel.Id)
 			}
 			for _, nsModel := range namespacedModels {
-				if _, ok := newGroup2model2channels[group][nsModel]; !ok {
-					newGroup2model2channels[group][nsModel] = make([]int, 0)
-				}
-				newGroup2model2channels[group][nsModel] = append(newGroup2model2channels[group][nsModel], channel.Id)
+				model2channels[nsModel] = append(model2channels[nsModel], channel.Id)
 			}
 		}
 	}

@@ -2,7 +2,7 @@
 
 > 本文件说明本仓库（`Physton/new-api`）相对上游 `QuantumNous/new-api` 做了哪些改动、怎么实现的，以及以后上游更新时如何安全合并。
 >
-> 状态基线（2026-12-19 核实）：上次同步合并提交为 `38f6bd49c`（`git describe --match 'v2.*'` 为 `v2.0.5-48-g38f6bd49c`），同步点 `014325359`（2026-12-19 合并 4 个上游提交，无冲突）；当前上游 `main @ 014325359`，本地落后 0 个提交、领先 28 个提交（含记录本基线的文档提交）。数字每次同步后请更新本段与第 4.1 节；第 3 节的文件数按「相对上次同步点」统计，避免上游继续前进时口径漂移。
+> 状态基线（2026-12-23 核实）：上次同步合并提交为 `e3d35fc4e`（`git describe --match 'v2.*'` 为 `v2.0.6-15-ge3d35fc4e`），同步点 `69b6fd004`（2026-12-23 合并 10 个上游提交，1 处冲突 `model/channel_cache.go`）；当前上游 `main @ 69b6fd004`，本地落后 0 个提交、领先 31 个提交。数字每次同步后请更新本段与第 4.1 节；第 3 节的文件数按「相对上次同步点」统计，避免上游继续前进时口径漂移。
 
 ---
 
@@ -159,7 +159,7 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ---
 
-## 3. 本地改动清单（59 文件，口径 `git diff --name-only 014325359..HEAD`）
+## 3. 本地改动清单（59 文件，口径 `git diff --name-only 69b6fd004..HEAD`，等同 `upstream/main..HEAD`）
 
 | 层 | 文件 |
 | --- | --- |
@@ -193,6 +193,7 @@ if common.GetContextKeyString(c, constant.ContextKeyNamespace) != "" {
 
 ### 4.1 当前冲突面
 
+- 2026-12-23 同步 `69b6fd004`（+10 提交）：`git merge-tree --write-tree` 预演与实合并均只有 `model/channel_cache.go` 一处冲突（上游 #8675 给 `InitChannelCache` 补 group map 的 nil 守卫、abilities/channels 读取失败日志）。解决方式是采用上游新结构（`abilitiesErr`、`model2channels == nil` 时补建并记日志、`append` 免预置空切片），把本地钩子嵌进同一个 group 循环：外层保留本地 `channel.GetGroups()` / `channel.GetModels()` 归一化解析（本地提交 `44954bd30`）与 hoist 的 `namespacedModels`，前缀模型改用同一个 `model2channels` 追加。合并提交 `e3d35fc4e`，合并后领先 31、落后 0。上游这 10 个提交为渠道配置按权限投影并隐藏短密钥（#8735，`controller/channel.go` + 前端 channels-columns/抽屉/表单）、Gemini 按成品图数量结算（#8736）、绑定与登录共用一次性验证码（#8734）、渠道缓存补建 group 映射（#8675）、结算钱包/订阅原子性（#8733）、Linux amd64 无 AVX 启动崩溃（#8732）、订阅退款事务原子性（#8713）、发布前校验插件市场同步、Vidu 1.2.1 水印、阿里语音转写（plugins）。语义复核：`service/quota.go`、`service/text_quota.go`、`service/violation_fee.go`、`service/task_billing.go`、`relay/mjproxy_handler.go`、`controller/channel-test.go` 的 `RequestedModel: relayInfo.RoutingModelName` 全部保留；上游新增的 `channelForReader` 只清空 Key/HeaderOverride/ParamOverride/Setting，`namespace`、`namespace_enabled` 仍在 `channelNonSensitiveFields` 内，列表与详情仍返回命名空间字段；`middleware/distributor.go`、`service/relay_error.go`、`service/channel_select.go` 的钩子未被本轮上游改动触及。
 - 2026-12-14 同步分两轮：先合 26 个上游提交（上游 tip `75bc8dcf8`，合并提交 `8ce5168cb`），再合 `65e80c796`（#8639，仅调整 web channel-configuration 测试的 switch 计数，合并提交 `2bf7388c0`），两轮均无冲突。
 - 2026-12-19 同步 `014325359`（+4 提交）：`git merge-tree --write-tree` 预演与实合并均无冲突，合并提交 `38f6bd49c`，合并后领先 27、落后 0。上游这 4 个提交为「插件并发/驻留上限/空闲池可配置」（`pluginkit/engine.go`、`pluginkit/meta.go`、`middleware/task_plugin.go`）、「relaykit Chat-to-Responses 接受扁平 custom tools / tool_choice」（`relaykit/relayconvert/internal/toolconv/decode.go`）、「任务路由收集 miss 并透传错误」（#8434，`relay/relay_task.go`、`dto/task.go`）、「豆包视频单张参考图与百炼图片模型映射修复」（#8622，`plugins/tasks/{doubao,alibaba}/plugin.js`）。这些文件与本地钩子无交叠：`relay_task.go` 新增的是插件结构化上游错误（`TaskUpstreamError`），不涉及命名空间选路，`service/task_billing.go` 的 `RequestedModel` 与 `pluginReadScope` 共用 `modelListPolicy` 的可见性规则均未受影响。
 - 2026-12-18 尝试同步时，因工作区仅有本文件未提交改动而按规则中止，未 fetch/merge；本轮开始前工作区干净、无未完成的 merge/rebase/cherry-pick。
@@ -332,6 +333,7 @@ git reset --hard backup/pre-sync-YYYYMMDD   # 合并后发现问题
 
 | 日期 | 内容 |
 | --- | --- |
+| 2026-12-23 | 同步 `69b6fd004`（+10 提交，1 处冲突 `model/channel_cache.go`，合并提交 `e3d35fc4e`，合并后领先 31、落后 0）；验证：`go build ./...`、27 个 Go 包测试（model/service/middleware/controller/relay）、`plugins`/`router` 测试、三个子模块 `GOWORK=off` 构建与 `pluginkit` 测试、`bun run build` 全部通过；`bun run lint` 仍为上游既有 64 warnings / 297 errors；`bun run test` 仍因 `web/node_modules` 里 `.pnpm` 混合布局导致 151 文件 / 1616 用例 `Invalid Chai property` 假失败（与上轮同一环境问题）。更新第 1 节基线、第 3 节口径与第 4.1 节冲突面 |
 | 2026-12-19 | 同步 `014325359`（+4 提交，无冲突，合并提交 `38f6bd49c`，合并后领先 27、落后 0，本文件提交后领先 28）；验证：`go build ./...`、27 个 Go 包测试（model/service/middleware/controller/relay）、`plugins`/`router` 测试、三个子模块 `GOWORK=off` 构建与 `pluginkit` 测试、`bun run build` 全部通过；`bun run test` 在干净 bun 安装下 243 文件全通过（主仓库 `web/node_modules` 有 pnpm 遗留会导致 151 文件假失败），`bun run lint` 仍为上游既有 64 warnings / 297 errors。更新第 1 节基线、第 3 节口径与第 4.1 节冲突面 |
 | 2026-12-17 | 更新第 1 节基线（本地 `7b738d5d8` / 上次同步点 `65e80c796` / 当前上游 `65e80c796`，领先 25、落后 0）、第 4.1 节复查记录；第 3 节口径不变，仍为 `65e80c796..HEAD` 的 59 个文件（+14472/−179）。2026-12-16、2026-12-17 两轮复查上游均无新增提交，未合并、未验证 |
 | 2026-12-15 | 更新第 1 节基线（本地 `2bf7388c0` / 上次同步点 `65e80c796` / 当前上游 `65e80c796`，领先 24、落后 0）、第 3 节口径（改为 `65e80c796..HEAD`，仍 59 文件）与第 4.1 节冲突面；复查上游无新增提交，本轮未合并、未验证 |
